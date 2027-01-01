@@ -1,0 +1,11 @@
+# HTTPS in front of the reader, with a certificate from Let's Encrypt.
+# DOMAIN must point at this machine, and ports 80 and 443 must reach it.
+{$DOMAIN} {
+	encode zstd gzip
+	header {
+		Strict-Transport-Security "max-age=31536000"
+		X-Robots-Tag "noindex, nofollow"
+		-Server
+	}
+	reverse_proxy reader:8780
+}

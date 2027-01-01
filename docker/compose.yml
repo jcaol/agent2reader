@@ -1,0 +1,82 @@
+# The reader in Docker, optionally with automatic HTTPS. Full guide: docs/docker.md
+#
+#   cp reader.example.yaml docker/reader.yaml        # list your KBs
+#   docker compose -f docker/compose.yml run --rm setup setup-login --out /config/login.env
+#   docker compose -f docker/compose.yml up -d                    # http://127.0.0.1:8780
+#   DOMAIN=read.example.org docker compose -f docker/compose.yml --profile https up -d
+#
+# Read-only by default: mount knowledge read-only and use read-only S3 keys. With `save_answers`
+# on for a KB, editors and admins can add answer files to it (never overwrite or delete); only
+# that KB then needs a writable mount or key.
+
+name: agent2reader
+
+services:
+  reader:
+    build: ..
+    image: agent2reader:local
+    restart: unless-stopped
+    # Sign-in (from setup-login) and any S3 keys your reader.yaml names.
+    env_file:
+      - path: ./login.env
+        required: false
+      - path: ./s3.env
+        required: false
+    command: ["--config", "/config/reader.yaml", "--trust-proxy", "--allow-host", "${DOMAIN:-localhost}"]
+    volumes:
+      # The gateway only reads its configuration. What writes there (setup-login, users add)
+      # runs in the `setup` service below.
+      - ./:/config:ro
+      # Your knowledge, read-only. Add one line per folder that reader.yaml names; leave out
+      # `:ro` only for a KB with `save_answers: true`.
+      - ${NOTES_DIR:-./notes}:/kb/notes:ro
+    ports:
+      # Loopback only: reach it from this machine, or through the https profile below.
+      - "127.0.0.1:8780:8780"
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+
+  # One-off commands that write the sign-in or the users file into docker/. Never started by
+  # `up`:  docker compose -f docker/compose.yml run --rm setup setup-login --out /config/login.env
+  setup:
+    profiles: [setup]
+    build: ..
+    image: agent2reader:local
+    command: ["--help"]
+    volumes:
+      - ./:/config
+    network_mode: none
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+
+  caddy:
+    profiles: [https]
+    image: caddy:2.11.7-alpine@sha256:d8542f48d34a9cf4e4c11a478865229840e87e4c96ea3f439101f31a5d35f75f
+    restart: unless-stopped
+    depends_on: [reader]
+    environment:
+      DOMAIN: ${DOMAIN:-}
+    # Checked in here: Compose fills in the whole file before it looks at profiles, so a
+    # `${DOMAIN:?...}` would stop every command above that does not need a public name.
+    command:
+      - sh
+      - -c
+      - |
+        if [ -z "$$DOMAIN" ]; then
+          echo "set DOMAIN to the public name, e.g. DOMAIN=read.example.org docker compose ..." >&2
+          exit 1
+        fi
+        exec caddy run --config /etc/caddy/Caddyfile --adapter caddyfile
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data
+      - caddy-config:/config
+
+volumes:
+  caddy-data:
+  caddy-config:

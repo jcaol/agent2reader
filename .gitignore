@@ -1,0 +1,19 @@
+node_modules
+dist
+*.log
+.DS_Store
+worker/.dev.vars
+# Your deployment's own Worker config (real database_id, domain)
+worker/*.local.jsonc
+.wrangler
+worker/.wrangler
+dev/shots
+# npm run demo: generated sample KBs
+.demo
+server/dist
+__pycache__
+# Local configuration and secrets for docker/compose.yml
+docker/*.env
+docker/*.yaml
+docker/*.txt
+reader.yaml

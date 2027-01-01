@@ -1,0 +1,156 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    name: Node ${{ matrix.node }}
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        node: ["22", "24"] # the oldest supported (the image runs it) and a newer LTS
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: ${{ matrix.node }}
+          cache: npm
+      # --ignore-scripts: no dependency runs code at install time (as in the Dockerfile)
+      - run: npm ci --ignore-scripts --no-audit --no-fund
+      - run: npm run typecheck
+      - run: npm test
+      - run: npm run build
+      # What the image ships (gateway.mjs, dist/, LICENSE), run from a fresh directory with
+      # no node_modules: missing assets, an unbundled import or a wrong version fail here.
+      - name: Package check
+        run: scripts/package-check.sh
+
+  e2e:
+    name: Browser end to end
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "22"
+          cache: npm
+      - run: npm ci --ignore-scripts --no-audit --no-fund
+      - run: npm run build
+      # Two synthetic agent2kb KBs on 127.0.0.1:8791 (dev/demo.mjs); the tests drive the
+      # runner's Google Chrome (/usr/bin/google-chrome) through playwright-core.
+      - name: Start the demo gateway
+        env:
+          DEMO_NOTES: mixed # 3,300 pages in Chinese and English, which the next three checks expect
+        run: |
+          npm run demo > demo.log 2>&1 &
+          for _ in $(seq 1 120); do
+            curl -s -o /dev/null http://127.0.0.1:8791/api/health && exit 0
+            sleep 1
+          done
+          cat demo.log
+          exit 1
+      - run: node dev/e2e.mjs
+      - run: node dev/e2e-i18n.mjs
+      - run: node dev/e2e-place.mjs
+      # These bring their own gateway and throwaway KBs, on ports of their own
+      - run: node dev/e2e-features.mjs
+      - run: node dev/e2e-layouts.mjs
+      - run: node dev/e2e-attachments.mjs
+      - run: node dev/e2e-users.mjs
+      # Which font a text is drawn with: only told apart where there is one for each language
+      - run: sudo apt-get update -q && sudo apt-get install -y -q fonts-noto-cjk
+      - run: node dev/e2e-lang.mjs
+      - name: Demo log
+        if: failure()
+        run: cat demo.log
+
+  integration:
+    name: S3 integration (SeaweedFS)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      # A throwaway server inside the job; these keys exist nowhere else
+      READER_IT_S3_ENDPOINT: http://127.0.0.1:18333
+      READER_IT_ADMIN_KEY: ITADMINKEY
+      READER_IT_ADMIN_SECRET: ITADMINSECRET123
+      READER_IT_READ_KEY: ITREADKEY
+      READER_IT_READ_SECRET: ITREADSECRET1234
+      # The SeaweedFS agent2kb's docker-compose.yml runs; keep the two in step
+      SEAWEEDFS_IMAGE: chrislusf/seaweedfs:4.48@sha256:4e61d15fd35994cb1e43e1e553dff106794841fd9a99ade2fc8c8bfce4d7872d
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "22"
+          cache: npm
+      - run: npm ci --ignore-scripts --no-audit --no-fund
+      # A real server, not dev/fake-s3.mjs: that one checks no signatures and no permissions,
+      # which is what these tests are about (a read-only key, a wrong secret).
+      - name: Start SeaweedFS
+        run: |
+          ident() { printf '{"name":"%s","credentials":[{"accessKey":"%s","secretKey":"%s"}],"actions":%s}' "$@"; }
+          printf '{"identities":[%s,%s]}' \
+            "$(ident admin "$READER_IT_ADMIN_KEY" "$READER_IT_ADMIN_SECRET" '["Admin","Read","Write","List"]')" \
+            "$(ident reader "$READER_IT_READ_KEY" "$READER_IT_READ_SECRET" '["Read","List"]')" > /tmp/s3it.json
+          docker run -d --name seaweedfs -p 127.0.0.1:18333:8333 \
+            -v /tmp/s3it.json:/etc/s3it.json:ro "$SEAWEEDFS_IMAGE" \
+            server -dir=/data -ip=127.0.0.1 -ip.bind=0.0.0.0 -volume.max=100 \
+            -master.volumeSizeLimitMB=64 -filer -s3 -s3.port=8333 -s3.config=/etc/s3it.json
+          for _ in $(seq 1 60); do
+            curl -s -o /dev/null "$READER_IT_S3_ENDPOINT" && exit 0
+            sleep 1
+          done
+          docker logs seaweedfs
+          exit 1
+      - name: Integration tests
+        run: npx vitest run tests/integration
+      - name: SeaweedFS log
+        if: failure()
+        run: docker logs seaweedfs
+
+  gitleaks:
+    name: Secret scan
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0 # scan the whole history, not just the tip
+          persist-credentials: false
+      - uses: gitleaks/gitleaks-action@ff98106e4c7b2bc287b24eaf42907196329070c7 # v2.3.9
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          # Repositories owned by a GitHub organisation also need a (free)
+          # GITLEAKS_LICENSE secret: https://gitleaks.io/products.html
+
+  docker:
+    name: Docker build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - name: Build (no push)
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          push: false
+          cache-from: type=gha
+          cache-to: type=gha,mode=max

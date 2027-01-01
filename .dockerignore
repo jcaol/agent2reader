@@ -1,0 +1,19 @@
+# What the build needs is the source; everything else stays out of the context, and so out of
+# the build cache and any layer. Secrets and local configuration first.
+docker
+**/*.env
+**/.env*
+**/.dev.vars*
+**/*.local.jsonc
+**/.wrangler
+**/reader.yaml
+**/users.yaml
+
+**/node_modules
+dist
+server/dist
+dev/shots
+.git
+.demo
+**/*.log
+**/__pycache__

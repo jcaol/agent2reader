@@ -1,0 +1,56 @@
+{
+  "name": "agent2reader",
+  "private": true,
+  "version": "0.3.4",
+  "license": "MIT",
+  "repository": "github:jcaol/agent2reader",
+  "type": "module",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc --noEmit && tsc -p server && vite build && npm run build:gateway",
+    "preview": "vite preview",
+    "test": "vitest run",
+    "typecheck": "tsc --noEmit && tsc -p server",
+    "demo": "node dev/demo.mjs",
+    "e2e": "node dev/e2e.mjs",
+    "build:gateway": "esbuild server/src/main.ts --bundle --platform=node --format=esm --target=node20 --outfile=server/dist/gateway.mjs --log-level=warning --banner:js=\"import { createRequire } from 'node:module'; const require = createRequire(import.meta.url);\"",
+    "gateway": "node server/dist/gateway.mjs"
+  },
+  "dependencies": {
+    "@anthropic-ai/sdk": "^1.8.0",
+    "aws4fetch": "1.0.20",
+    "dompurify": "^3.5.2",
+    "graphology": "^0.26.0",
+    "graphology-communities-louvain": "^2.0.2",
+    "graphology-layout-forceatlas2": "^0.10.1",
+    "graphology-types": "^0.24.8",
+    "idb": "^8.0.0",
+    "markdown-it": "^14.1.0",
+    "markdown-it-footnote": "^4.2.0",
+    "react": "^18.3.1",
+    "react-dom": "^18.3.1",
+    "sigma": "3.0.3",
+    "yaml": "2.9.1"
+  },
+  "devDependencies": {
+    "@types/markdown-it": "^14.1.2",
+    "@types/node": "22.20.8",
+    "@types/react": "^18.3.12",
+    "@types/react-dom": "^18.3.1",
+    "@vitejs/plugin-react": "^6.4.0",
+    "esbuild": "^0.28.2",
+    "fake-indexeddb": "^6.0.0",
+    "jsdom": "^29.1.1",
+    "playwright-core": "^1.65.1",
+    "typescript": "^5.6.3",
+    "vite": "^8.4.6",
+    "vitest": "^4.1.12",
+    "wrangler": "^4.177.0"
+  },
+  "overrides": {
+    "ws": "^8.23.4"
+  }
+}

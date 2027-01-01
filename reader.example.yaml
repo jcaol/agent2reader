@@ -1,0 +1,29 @@
+# Reader gateway configuration. Copy to reader.yaml and edit.
+# Secrets never go in this file: it names the environment variables that hold them.
+
+# listen: 127.0.0.1:8780          # in Docker the image listens on 0.0.0.0:8780
+# refresh_seconds: 60             # how often to look for changed files
+# trust_proxy: true               # behind Caddy / nginx: client address from X-Forwarded-For
+# allow_hosts: [read.example.org] # the public name the gateway is reached by
+# env_file: reader.env            # NAME=value lines for the *_env names below (mode 600);
+#                                 # a variable already set in the environment wins
+
+kbs:
+  # A folder: an Obsidian vault, a git checkout of an LLM wiki, any Markdown tree.
+  notes:
+    folder: /kb/notes             # relative paths are relative to this file
+    layout: auto                  # auto | agent2kb | llm-wiki | llm-wiki-flat | obsidian | logseq | markdown
+    # exclude: [private, archive/2019]   # names anywhere, or paths in the KB, to leave out
+    # attachments: false          # show pictures and files by name only (default: those a page names are served)
+    # save_answers: true          # let the app save Ask answers into this KB (off by default)
+
+  # An S3 bucket (AWS, Cloudflare R2, MinIO, SeaweedFS, ...). Use a read-only key.
+  # research:
+  #   layout: agent2kb
+  #   s3:
+  #     endpoint: https://s3.example.org
+  #     region: us-east-1
+  #     bucket: kb-data
+  #     prefix: research/
+  #     access_key_env: RESEARCH_S3_ACCESS_KEY
+  #     secret_key_env: RESEARCH_S3_SECRET_KEY

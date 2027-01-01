@@ -1,0 +1,41 @@
+// agent2reader on Cloudflare alone (worker/src/cloud): no gateway, no tunnel.
+// Your own copy: cp worker/wrangler.cloud.jsonc worker/wrangler.cloud.local.jsonc (gitignored),
+// fill in database_id (and routes for your own domain), then deploy with
+//   worker/cf-env.sh npx wrangler deploy -c worker/wrangler.cloud.local.jsonc
+// The scripts in scripts/ use the local copy when it exists.
+// Secrets (wrangler secret put, never in this file; see docs/cloudflare-d1.md):
+//   READER_KBS       the KBs and their storage keys (JSON; scripts/cloud-kbs.py writes it)
+//   SESSION_SECRET   signs sign-in sessions
+// Users live in D1 (scripts/cloud-users.mjs).
+{
+  "$schema": "../node_modules/wrangler/config-schema.json",
+  "name": "agent2reader",
+  "main": "src/cloud/main.ts",
+  "compatibility_date": "2026-11-01",
+  // The catalogue builder shared with the gateway uses node:crypto's sha256.
+  "compatibility_flags": ["nodejs_compat"],
+  "workers_dev": true,
+  // Your own address (Cloudflare makes the DNS record and certificate). Without it the
+  // site is served on <name>.<account>.workers.dev.
+  // "routes": [{ "pattern": "reader.example.org", "custom_domain": true }],
+  // Off on purpose: request logs would record page paths and search words.
+  "observability": { "enabled": false },
+  "assets": { "directory": "../dist", "binding": "ASSETS", "run_worker_first": true },
+  // Also SESSION_REMEMBER_DAYS (30) and SESSION_MAX_DAYS (90): docs/cloudflare-d1.md, "Users".
+  "vars": { "SESSION_DAYS": "7" },
+  "d1_databases": [
+    // database_id: printed by `wrangler d1 create agent2reader`.
+    { "binding": "DB", "database_name": "agent2reader", "database_id": "00000000-0000-0000-0000-000000000000", "migrations_dir": "migrations" }
+  ],
+  // One sync step every 5 minutes: list each KB's storage, read what changed.
+  "triggers": { "crons": ["*/5 * * * *"] },
+  // A sync step parses a few hundred pages and rebuilds a catalogue of thousands.
+  "limits": { "cpu_ms": 120000 },
+  // Namespaces are per account; these numbers are not used by anything else there.
+  "ratelimits": [
+    { "name": "LOGIN_IP", "namespace_id": "72801", "simple": { "limit": 5, "period": 60 } },
+    { "name": "LOGIN_GLOBAL", "namespace_id": "72802", "simple": { "limit": 30, "period": 60 } },
+    { "name": "API_LIMIT", "namespace_id": "72803", "simple": { "limit": 600, "period": 60 } },
+    { "name": "PUBLIC_LIMIT", "namespace_id": "72804", "simple": { "limit": 60, "period": 60 } }
+  ]
+}

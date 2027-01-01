@@ -1,0 +1,35 @@
+// agent2reader in front of a gateway, on the Cloudflare account named by CLOUDFLARE_API_TOKEN / CLOUDFLARE_ACCOUNT_ID.
+// Secrets (wrangler secret put / bulk, never in this file):
+//   LOGIN_USER, LOGIN_PASSWORD_HASH, SESSION_SECRET   — the login (worker/setup-login.mjs writes them)
+//   GATEWAY_ORIGIN, GATEWAY_TOKEN                     — where the gateway is reachable, and its bearer token
+{
+  "$schema": "../node_modules/wrangler/config-schema.json",
+  "name": "agent2reader-gateway",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-11-01",
+  "workers_dev": true,
+  // Off on purpose: request logs would record page paths and search words (they are in
+  // the URL), and the gateway itself takes care never to log a search.
+  "observability": { "enabled": false },
+  // The built app. Every request goes through the Worker so the static shell also gets
+  // the content security policy and the other response headers.
+  "assets": {
+    "directory": "../dist",
+    "binding": "ASSETS",
+    "run_worker_first": true
+  },
+  // The Worker has its own single login by default. To let the gateway keep the users instead
+  // (several people, roles, KBs per person), add "SIGN_IN": "gateway" here and deploy. The
+  // gateway must then have a users file and a session secret (docs/users.md): one that has
+  // only READER_TOKEN refuses every request. The LOGIN_* secrets and SESSION_SECRET are
+  // unused in that mode.
+  "vars": { "SESSION_DAYS": "7" },
+  // Per-location counters with a 60 s window. They slow an attacker down; the real
+  // defence against guessing is that the password is long and random.
+  "ratelimits": [
+    { "name": "LOGIN_IP", "namespace_id": "41801", "simple": { "limit": 5, "period": 60 } },
+    { "name": "LOGIN_GLOBAL", "namespace_id": "41802", "simple": { "limit": 30, "period": 60 } },
+    { "name": "API_LIMIT", "namespace_id": "41803", "simple": { "limit": 300, "period": 60 } },
+    { "name": "PUBLIC_LIMIT", "namespace_id": "41804", "simple": { "limit": 60, "period": 60 } }
+  ]
+}
